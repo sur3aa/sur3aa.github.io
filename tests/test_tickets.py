@@ -52,3 +52,22 @@ def test_sql_answers_match_the_real_queries():
             assert [line.split() for line in check["out"].splitlines()] == real[case[1]]
             checked += 1
     assert checked == 3
+
+
+def test_search_engines_can_read_who_this_is():
+    import json
+    import re
+    from pathlib import Path
+    from xml.etree import ElementTree
+
+    root = Path(__file__).parents[1]
+    page = (root / "index.html").read_text(encoding="utf-8")
+    block = re.search(r'<script type="application/ld\+json">(.*?)</script>', page, re.S)
+    person = json.loads(block[1])["mainEntity"]
+    assert person["name"] in page.split("</title>")[0]
+    # Every certificate given to search engines must also be on the page itself.
+    visible = page.split("</head>")[1]
+    for credential in person["hasCredential"]:
+        assert credential["name"] in visible
+    home = ElementTree.parse(root / "sitemap.xml").getroot()[0][0].text
+    assert f'rel="canonical" href="{home}"' in page
