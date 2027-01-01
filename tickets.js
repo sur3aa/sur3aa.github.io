@@ -1,4 +1,4 @@
-// The three tickets. Each has the checks you can run, the possible causes and the write-up.
+// The tickets. Each has the checks you can run, the possible causes and the write-up.
 const TICKETS = [
   {
     id: "sales", pc: 2, title: "Monday's sales have doubled",
@@ -86,6 +86,35 @@ const TICKETS = [
     proof: ["busy", "ping"],
     fix: "Cloudflare closes a connection after about 100 quiet seconds. I set every PC to check in after 60, so the line is never quiet for long enough.",
     lesson: "The clue was which PCs stayed on. Comparing what works with what doesn't is often faster than staring at the broken one.",
+  },
+  {
+    id: "orders", pc: 8, title: "Nobody can order",
+    from: "Shop owner", quote: "Every order says “Try again in a moment”. The database company says the database is up.",
+    source: "Invented shop. I caused this fault for real in my test lab and copied the output.",
+    repo: "incident-drills",
+    checks: [
+      { id: "metrics", ask: "Is the database answering?",
+        cmd: "$ curl -s localhost:8000/metrics | grep ^shop_database",
+        out: "shop_database_up 1.0\nshop_database_blocked_queries 3.0" },
+      { id: "logs", ask: "What do the shop's logs say?",
+        cmd: "$ docker compose logs api | tail -2",
+        out: '{"event": "database_error", "error": "LockNotAvailable"}\n{"event": "request_failed", "route": "/orders", "status": 503, "ms": 1515}' },
+      { id: "connections", ask: "Has it run out of connections?",
+        cmd: "postgres=# SELECT count(*) FROM pg_stat_activity;",
+        out: "11 in use. The limit is 100." },
+      { id: "holder", ask: "Who is holding the lock?",
+        cmd: "postgres=# -- the query from my DatabaseBlocked runbook",
+        out: "pid    application_name  state                open_for  stuck_behind_it\n41060  psql              idle in transaction  00:00:03  4" },
+    ],
+    causes: [
+      { text: "The database has crashed", why: "It's up, and it answered every question you asked it. Restarting it would hide the real cause." },
+      { text: "Too many people are ordering at once", why: "11 connections out of 100 isn't busy. The orders are waiting for something, not queuing for a seat." },
+      { text: "Somebody left a change unfinished", right: true },
+      { text: "The latest version of the shop is broken", why: "The log says the shop asked for a lock and couldn't get it. The shop is the one waiting." },
+    ],
+    proof: ["logs", "holder"],
+    fix: "Ask the person using psql to finish or cancel. If nobody answers, end that one connection, which undoes their change. Then set a time limit for idle transactions so it can't happen again.",
+    lesson: "“Idle in transaction” means somebody typed BEGIN and walked away. The database was fine. It was waiting politely.",
   },
 ];
 if (typeof module !== "undefined") module.exports = TICKETS;
